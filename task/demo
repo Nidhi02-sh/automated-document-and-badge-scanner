@@ -1,0 +1,198 @@
+"""
+Module: scanner_pipeline.py
+Description: Production-ready image processing pipeline to isolate an ID card,
+             correct its perspective automatically using adaptive tolerance,
+             and crop regions of interest.
+"""
+
+import numpy as np
+import cv2 as cv
+import cv2
+import matplotlib.pyplot as plt
+
+def order_points(pts):
+    """
+    Orders 4 coordinates in clockwise order: 
+    [top-left, top-right, bottom-right, bottom-left]
+    """
+    rect = np.zeros((4, 2), dtype="float32")
+    s = pts.sum(axis=1)
+    rect[0] = pts[np.argmin(s)]
+    rect[2] = pts[np.argmax(s)]
+    
+    diff = np.diff(pts, axis=1)
+    rect[1] = pts[np.argmin(diff)]
+    rect[3] = pts[np.argmax(diff)]
+    return rect
+
+def find_4_corners_adaptively(contours):
+    """
+    Loops through the largest contours and tries to find 4 corners.
+    If a clean 4-point polygon isn't found, it dynamically tunes the 
+    approximation precision to force-simplify the shape into 4 corners.
+    """
+    for c in contours:
+        peri = cv.arcLength(c, True)
+        
+        # Iteratively look for 4 corners by varying epsilon tolerance from 1% to 15%
+        for epsilon_factor in np.linspace(0.01, 0.15, 30):
+            approx = cv.approxPolyDP(c, epsilon_factor * peri, True)
+            if len(approx) == 4:
+                return approx
+                
+    # Fallback: If still nothing, take the absolute largest shape and extract its 4 bounding corners
+    if len(contours) > 0:
+        print("[!] Using bounding rectangle fallback for the largest object.")
+        rect = cv.minAreaRect(contours[0])
+        box = cv.boxPoints(rect)
+        return np.int32(box).reshape(4, 1, 2)
+        
+    return None
+
+def main():
+    # --- 1. LOAD IMAGE & INITIAL PREPROCESSING ---
+    image_path = "C:\\Users\\HP\\Downloads\\task1.png"  # Ensure your image is named correctly here
+    img = cv.imread(image_path)
+    
+    if img is None:
+        print(f"[X] Could not load image from path: {image_path}. Please check the filename.")
+        return
+
+    image_rgb = cv.cvtColor(img, cv.COLOR_BGR2RGB)
+    gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
+    hsv_image = cv.cvtColor(img, cv.COLOR_BGR2HSV)
+    
+    # --- 2. ENHANCED EDGE DETECTION & MORPHOLOGY ---
+    # We use a bilateral filter to smooth textures while preserving the sharp card edges
+    blurred = cv.bilateralFilter(gray, 9, 75, 75)
+    
+    # Adaptive thresholding helps handle uneven lighting or shadows on the card
+    thresholded_badge = cv.adaptiveThreshold(
+        blurred, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 11, 2
+    )
+    
+    # Edge mapping
+    edges = cv.Canny(blurred, 50, 150)
+    
+    # Close any small gaps along the card border
+    kernel = cv.getStructuringElement(cv.MORPH_RECT, (5, 5))
+    morphological = cv.morphologyEx(edges, cv.MORPH_CLOSE, kernel)
+    median = cv.medianBlur(gray, 5) # For the visual chart compatibility
+
+    # --- 3. ROBUST AUTOMATIC CORNER DETECTION & WARP ---
+    contours, _ = cv.findContours(morphological.copy(), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    contours = sorted(contours, key=cv.contourArea, reverse=True)[:5]
+    
+    card_contour = find_4_corners_adaptively(contours)
+            
+    if card_contour is None:
+        print("\n[X] 4 corners could not be found automatically. Process terminated.")
+        return
+
+    # Process and order coordinates
+    pts = card_contour.reshape(4, 2)
+    rect = order_points(pts)
+    (tl, tr, br, bl) = rect
+    
+    # Dynamically calculate the ideal height and width for the unwarped card
+    width_a = np.sqrt(((br[0] - bl[0]) ** 2) + ((br[1] - bl[1]) ** 2))
+    width_b = np.sqrt(((tr[0] - tl[0]) ** 2) + ((tr[1] - tl[1]) ** 2))
+    max_width = max(int(width_a), int(width_b))
+    
+    height_a = np.sqrt(((tr[0] - br[0]) ** 2) + ((tr[1] - br[1]) ** 2))
+    height_b = np.sqrt(((tl[0] - bl[0]) ** 2) + ((tl[1] - bl[1]) ** 2))
+    max_height = max(int(height_a), int(height_b))
+    
+    # Target grid points
+    dst = np.array([
+        [0, 0],
+        [max_width - 1, 0],
+        [max_width - 1, max_height - 1],
+        [0, max_height - 1]
+    ], dtype="float32")
+    
+    # Calculate the transformation matrix and apply warp perspective
+    M = cv.getPerspectiveTransform(rect, dst)
+    final_card = cv.warpPerspective(img, M, (max_width, max_height))
+    final_card_rgb = cv.cvtColor(final_card, cv.COLOR_BGR2RGB)
+
+    # --- 4. RESIZING & CROPPING ---
+    target_width = 800
+    target_height = 600
+
+    resized_image = cv.resize(final_card, (target_width, target_height), interpolation=cv2.INTER_CUBIC)
+    resized_image_rgb = cv.cvtColor(resized_image, cv.COLOR_BGR2RGB)
+    
+    # Safely slice text/photo boundaries
+    x_cropped = cv.cvtColor(resized_image[240:480, 70:300], cv.COLOR_BGR2RGB)
+    y_cropped = cv.cvtColor(resized_image[180:420, 310:650], cv.COLOR_BGR2RGB)
+
+    # Save to disk
+    cv.imwrite('id_face_photo.jpg', cv.cvtColor(x_cropped, cv.COLOR_RGB2BGR))
+    cv.imwrite('id_text_block.jpg', cv.cvtColor(y_cropped, cv.COLOR_RGB2BGR))
+
+    # --- 5. MATPLOTLIB VISUALIZATION GRID ---
+    plt.figure(figsize=(14, 10))
+
+    plt.subplot(4, 3, 1)
+    plt.imshow(image_rgb) 
+    plt.title("1. Original Color", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 2)
+    plt.imshow(gray, cmap="gray")
+    plt.title("2. Grayscale", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 3)
+    plt.imshow(hsv_image)
+    plt.title("3. HSV", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 4)
+    plt.imshow(median, cmap="gray")
+    plt.title("4. Median Filtered", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 5)
+    plt.imshow(edges, cmap="gray")
+    plt.title("5. Canny Edges", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 6)
+    plt.imshow(morphological, cmap="gray")
+    plt.title("6. Morphological Operation", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 7)
+    plt.imshow(thresholded_badge, cmap="gray")
+    plt.title("7. Isolated Card Region", fontsize=8)
+    plt.axis("off")
+
+    # SLOT 8: Corrected automatic perspective plot
+    plt.subplot(4, 3, 8)
+    plt.imshow(final_card_rgb)
+    plt.title("8. Perspective Corrected (Original Size)", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 9)
+    plt.imshow(resized_image_rgb)
+    plt.title("9. Resized Perspective", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 10)
+    plt.imshow(x_cropped)
+    plt.title("10. Cropped Photo", fontsize=8)
+    plt.axis("off")
+
+    plt.subplot(4, 3, 11)
+    plt.imshow(y_cropped)
+    plt.title("11. Cropped Text Block", fontsize=8)
+    plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+    cv2.destroyAllWindows()
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,203 @@
+"""
+Module: scanner_pipeline.py
+Description: Production-ready image processing pipeline to isolate an ID card,
+             correct its perspective, and crop regions of interest.
+"""
+
+import numpy as np
+import cv2 as cv
+import cv2
+import matplotlib.pyplot as plt
+
+# Global list to store the 4 corners clicked by the user
+points = []
+
+def click_event(event, x, y, flags, param):
+    """Captures exactly 4 mouse clicks for the corners."""
+    global points
+    if event == cv2.EVENT_LBUTTONDOWN:
+        if len(points) < 4:
+            points.append([x, y])
+            print(f"[✓] Corner {len(points)} added: ({x}, {y})")
+            
+            # Draw a small circle and number where clicked
+            cv2.circle(param, (x, y), 7, (0, 0, 255), -1)
+            cv2.putText(param, str(len(points)), (x + 20, y + 20), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+            cv2.imshow("1. Click 4 Corners", param)
+
+def main():
+    global points
+    
+    # 1. Load your image
+    image_path = r"C:\Users\HP\Downloads\task1.png"
+    image = cv2.imread(image_path)
+    
+    if image is None:
+        print(f"Error: Could not open image '{image_path}'. Make sure it's in this folder!")
+        return
+
+    orig_h, orig_w = image.shape[:2]
+    clone = image.copy()
+
+    # --- IMAGE I/O & COLOR SPACE CONVERSION ---
+    image_rgb = cv.cvtColor(image, cv.COLOR_BGR2RGB) 
+    gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
+    hsv_image = cv.cvtColor(image, cv.COLOR_BGR2HSV)
+
+    # --- IMAGE FILTERING ---Median blur
+    median = cv2.medianBlur(gray, 3)
+
+    # Applying Canny Edge Detection
+    edges = cv.Canny(image, threshold1=100, threshold2=200)
+
+    # Applying MORPHOLOGICAL OPERATIONS
+    kernel = np.ones((5,5), np.uint8)
+    morphological = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+
+    # CONTOUR DETECTION & THRESHOLDING ---
+    contours, _ = cv.findContours(edges, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    contours = sorted(contours, key=cv.contourArea, reverse=True)
+    largest_contour = contours[0] if contours else None
+
+    mask = np.zeros_like(gray)
+    if largest_contour is not None:
+        cv.drawContours(mask, [largest_contour], -1, 255, thickness=cv.FILLED)
+
+    isolated_card = cv.bitwise_and(gray, gray, mask=mask)
+    _, thresholded_badge = cv.threshold(isolated_card, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU)
+
+    # --- PERSPECTIVE SELECTION INTERFACE ---
+    print("\n--- INSTRUCTIONS ---")
+    print("Click the 4 corners of your card in this exact order:")
+    print("1: Top-Left  ->  2: Top-Right  ->  3: Bottom-Right  ->  4: Bottom-Left")
+    print("--------------------")
+
+
+    cv2.namedWindow("1. Click 4 Corners")
+    cv2.setMouseCallback("1. Click 4 Corners", click_event, param=clone)
+
+    # Show the window and wait until 4 points are clicked
+    while len(points) < 4:
+        cv2.imshow("1. Click 4 Corners", clone)
+        if cv2.waitKey(1) & 0xFF == 27: # Press Esc to exit early
+            break
+
+    cv2.destroyWindow("1. Click 4 Corners")
+
+    if len(points) == 4:
+        src_pts = np.float32(points)
+
+        # Output dimensions for our warped card
+        output_w, output_h = 700, 300
+        dst_pts = np.float32([
+            [0, 0],                  # Desired Top-Left
+            [output_w - 1, 0],        # Desired Top-Right
+            [output_w - 1, output_h - 1], # Desired Bottom-Right
+            [0, output_h - 1]         # Desired Bottom-Left
+        ])
+
+        # Calculate Transformation Matrix and Warp
+        matrix = cv2.getPerspectiveTransform(src_pts, dst_pts)
+        final_card = cv2.warpPerspective(image, matrix, (output_w, output_h))
+        final_card_rgb = cv.cvtColor(final_card, cv.COLOR_BGR2RGB)
+
+        cv2.imshow("2. Flattened Card Output", final_card)
+        cv2.imwrite("flattened_card.jpg", final_card)
+        print("\n[✓] Success! Flattened card saved as 'flattened_card.jpg'")
+
+        # --- RESIZING & CROPPING ---
+        target_width = 800
+        target_height = 600
+
+        # FIXED: Replaced non-existent 'dst' with 'final_card'
+        resized_image = cv.resize(final_card, (target_width, target_height), interpolation=cv2.INTER_CUBIC)
+        resized_image_rgb = cv.cvtColor(resized_image, cv.COLOR_BGR2RGB)
+        
+        # Cropping the perspective (converting crops to RGB for correct display in matplotlib)
+        x_cropped = cv.cvtColor(resized_image[240:480, 70:300], cv.COLOR_BGR2RGB)
+        y_cropped = cv.cvtColor(resized_image[180:420, 310:650], cv.COLOR_BGR2RGB)
+
+        # Save the cropped regions to disk
+        cv.imwrite('id_face_photo.jpg', cv.cvtColor(x_cropped, cv.COLOR_RGB2BGR))
+        cv.imwrite('id_text_block.jpg', cv.cvtColor(y_cropped, cv.COLOR_RGB2BGR))
+
+        # --- MATPLOTLIB VISUALIZATION GRID ---
+        plt.figure(figsize=(14, 10))
+
+        # Subplot 1: Original color image
+        plt.subplot(4, 3, 1)
+        plt.imshow(image_rgb) 
+        plt.title("1. Original Color", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 2: Grayscale image
+        plt.subplot(4, 3, 2)
+        plt.imshow(gray, cmap="gray")
+        plt.title("2. Grayscale", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 3: HSV image
+        plt.subplot(4, 3, 3)
+        plt.imshow(hsv_image)
+        plt.title("3. HSV", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 4: Median filtered image
+        plt.subplot(4, 3, 4)
+        plt.imshow(median, cmap="gray")
+        plt.title("4. Median Filtered", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 5: Canny edge detection
+        plt.subplot(4, 3, 5)
+        plt.imshow(edges, cmap="gray")
+        plt.title("5. Canny Edges", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 6: Morphological operation result
+        plt.subplot(4, 3, 6)
+        plt.imshow(morphological, cmap="gray")
+        plt.title("6. Morphological Operation", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 7: Isolated card region
+        plt.subplot(4, 3, 7)
+        plt.imshow(thresholded_badge, cmap="gray")
+        plt.title("7. Isolated Card Region", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 8: Perspective transformation result (FIXED variable to final_card_rgb)
+        plt.subplot(4, 3, 8)
+        plt.imshow(final_card_rgb)
+        plt.title("8. Perspective Transformation", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 9: Resized perspective transformed image
+        plt.subplot(4, 3, 9)
+        plt.imshow(resized_image_rgb)
+        plt.title("9. Resized Perspective", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 10: Cropped Face Photo
+        plt.subplot(4, 3, 10)
+        plt.imshow(x_cropped)
+        plt.title("10. Cropped Photo", fontsize=8)
+        plt.axis("off")
+
+        # Subplot 11: Cropped Text Block
+        plt.subplot(4, 3, 11)
+        plt.imshow(y_cropped)
+        plt.title("11. Cropped Text Block", fontsize=8)
+        plt.axis("off")
+
+        plt.tight_layout()
+        plt.show()
+
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+    else:
+        print("\n[X] 4 corners were not clicked. Process terminated.")
+
+if __name__ == "__main__":
+    main()

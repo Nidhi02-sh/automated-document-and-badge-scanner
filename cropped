@@ -1,0 +1,16 @@
+import numpy as np
+import cv2 as cv
+
+img = cv.imread(r"C:\Users\HP\Downloads\rainbow.jpg" )
+
+if img is None:
+    print("Error: Could not read the image.")
+    exit()
+
+cropped_img = img[50:100, 60:250]
+
+cv.imshow("Cropped Image", cropped_img)
+cv.imwrite("cropped_out.jpg", cropped_img)
+
+cv.waitKey(0)
+cv.destroyAllWindows()

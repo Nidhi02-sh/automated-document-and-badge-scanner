@@ -1,0 +1,154 @@
+import cv2 
+import cv2 as cv
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Read the image from local path. OpenCV loads color images in BGR format by default.
+image = cv2.imread(r"C:\Users\HP\OneDrive\Documents\WhatsApp Image 2023-12-20 at 21.37.01_40f0e08d.jpg")
+
+# Convert from BGR to RGB so that colors display correctly in Matplotlib
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) 
+
+# Convert the image to Grayscale for intensity-based analysis
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# 2. RESIZING & RECTANGULAR CROPPING
+
+new_width = 400
+new_height = 900
+# Force-resize the grayscale image to custom dimensions (400x900)
+resized_image = cv.resize(gray, (new_width, new_height))
+
+# Slice out a static rectangular region of interest: Rows 50-600, Columns 60-150
+cropped_color = image_rgb[50:60, 60:150]  # On the color image
+cropped_gray = gray[50:60, 60:150]        # On the grayscale image
+
+# Save the cropped grayscale segment to disk as a file
+cv.imwrite("cropped_out.jpg", cropped_gray)
+
+# 3. CIRCULAR MASKING & SQUARING
+# Extract original image height and width to calculate spatial centers
+height, width = gray.shape[:2]
+center_x, center_y = width // 2, height // 2
+
+# Set the maximum possible radius for a perfect circle inside the image boundaries
+radius = min(center_x, center_y)
+
+# Calculate square bounding box coordinates enclosing the circle
+x1, y1, x2, y2 = center_x - radius, center_y - radius, center_x + radius, center_y + radius
+
+# Initialize a completely black mask matching the image's original dimensions
+mask_gray = np.zeros((height, width), dtype=np.uint8)
+
+# Draw a filled, solid white circle (value 255) inside the black mask
+cv2.circle(mask_gray, (center_x, center_y), radius, 255, thickness=-1)
+
+# Apply the mask to the Grayscale image: retains pixels inside the circle, blanks the rest
+circular_gray = cv2.bitwise_and(gray, gray, mask=mask_gray)
+# Tight-crop the masked image down to the square bounding box limits
+final_circle_gray = circular_gray[y1:y2, x1:x2]
+
+# Apply the same mask to the RGB Color image
+circular_color = cv2.bitwise_and(image_rgb, image_rgb, mask=mask_gray)
+# Tight-crop the masked color image down to the square bounding box limits
+final_circle_color = circular_color[y1:y2, x1:x2]
+
+# 4. IMAGE FILTERING (SMOOTHING & SHARPENING)
+# Apply a huge Gaussian blur filter (311x311 kernel) to heavily smooth/defocus the image
+blurred_gray = cv2.GaussianBlur(gray, (311, 311), sigmaX=1.1)
+
+# Create a 3x3 high-pass matrix kernel for sharpening edges
+sharpening_kernel = np.array([
+    [0, -1,  0],
+    [-1, 9, -1],
+    [0, -1,  0]
+])
+# Convolve the custom sharpening kernel over the grayscale image (ddepth=-1 preserves image bit-depth)
+sharpened_gray = cv2.filter2D(gray, ddepth=-1, kernel=sharpening_kernel)
+
+# 5. MORPHOLOGICAL OPERATIONS
+
+# Create a 3x3 pixel structuring element (square shape filled with 1s)
+morph_kernel = np.ones((3, 3), np.uint8)
+
+# Erosion: Shrinks foreground features over 2 consecutive passes (discards noise pixels)
+eroded_gray = cv2.erode(gray, morph_kernel, iterations=2)
+
+# Dilation: Expands foreground features over 3 consecutive passes (fills holes/gaps)
+dilated_gray = cv2.dilate(gray, morph_kernel, iterations=3)
+
+# 6. PLOTTING SUBPLOTS VIA MATPLOTLIB
+plt.figure(figsize=(24, 10))
+
+# Subplot 1: Original image in correct RGB colors
+plt.subplot(2, 6, 1)
+plt.imshow(image_rgb) 
+plt.title("1. Original Color")
+plt.axis("off")
+
+# Subplot 2: Full grayscale view
+plt.subplot(2, 6, 2)
+plt.imshow(gray, cmap="gray") 
+plt.title("2. Full Grayscale")
+plt.axis("off")
+
+# Subplot 3: Distorted/stretched resized result
+plt.subplot(2, 6, 3)
+plt.imshow(resized_image, cmap="gray")
+plt.title(f"3. Resized Gray")
+plt.axis("off")
+
+# Subplot 4: Heavily low-pass blurred result
+plt.subplot(2, 6, 4)
+plt.imshow(blurred_gray, cmap="gray")
+plt.title("4. Gaussian Blurred")
+plt.axis("off")
+
+# Subplot 5: Sharpened edge enhanced view
+plt.subplot(2, 6, 5)
+plt.imshow(sharpened_gray, cmap="gray")
+plt.title("5. Sharpened Gray")
+plt.axis("off")
+
+# Subplot 6: Left empty intentionally for layout structuring
+plt.subplot(2, 6, 6)
+plt.axis("off")
+
+# Subplot 7: Narrow vertical slice in color
+plt.subplot(2, 6, 7)
+plt.imshow(cropped_color) 
+plt.title("6. Rect Crop (Color)")
+plt.axis("off")
+
+# Subplot 8: Same narrow vertical slice in grayscale
+plt.subplot(2, 6, 8)
+plt.imshow(cropped_gray, cmap="gray") 
+plt.title("7. Rect Crop (Gray)")
+plt.axis("off")
+
+# Subplot 9: Tight-fit circular patch in color
+plt.subplot(2, 6, 9)
+plt.imshow(final_circle_color) 
+plt.title("8. Circle Crop (Color)")
+plt.axis("off")
+
+# Subplot 10: Tight-fit circular patch in grayscale
+plt.subplot(2, 6, 10)
+plt.imshow(final_circle_gray, cmap="gray") 
+plt.title("9. Circle Crop (Gray)")
+plt.axis("off")
+
+# Subplot 11: Morphological erosion view (darker image, thinner light strokes)
+plt.subplot(2, 6, 11)
+plt.imshow(eroded_gray, cmap="gray") 
+plt.title("10. Eroded Gray")
+plt.axis("off")
+
+# Subplot 12: Morphological dilation view (brighter image, thicker light patches)
+plt.subplot(2, 6, 12)
+plt.imshow(dilated_gray, cmap="gray") 
+plt.title("11. Dilated Gray")
+plt.axis("off")
+
+plt.tight_layout()
+plt.show()

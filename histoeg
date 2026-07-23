@@ -1,0 +1,9 @@
+import matplotlib.pyplot as plt
+import numpy as np
+scores = np.random.normal(loc=75, scale=10, size=100)
+plt.hist(scores, bins=10, color="skyblue", edgecolor="black")
+plt.xlabel("Test Scores")
+plt.ylabel("Number of Students (Frequency)")
+plt.title("Distribution of Student Test Scores")
+
+plt.show()

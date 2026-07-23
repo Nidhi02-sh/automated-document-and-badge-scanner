@@ -1,0 +1,152 @@
+"""
+Module: scanner_pipeline.py
+Description: Production-ready image processing pipeline to isolate an ID card,
+             correct its perspective, and crop regions of interest.
+"""
+
+import numpy as np
+import cv2 as cv
+import cv2
+import matplotlib.pyplot as plt
+
+image=cv.imread(r"C:\Users\HP\Downloads\task1.png")
+
+#IMAGE I/O & COLOR SPACE CONVERSION
+image_rgb = cv.cvtColor(image, cv.COLOR_BGR2RGB) 
+gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
+hsv_image = cv.cvtColor(image, cv.COLOR_BGR2HSV)
+
+# Applying Gaussian filter
+gaussian_gray = cv2.GaussianBlur(gray, (5, 5), 0.4)
+#Applying Median filter
+median = cv2.medianBlur(gray,5)
+
+# Applying Canny Edge Detection
+edges = cv.Canny(image,threshold1=100,threshold2=200)
+
+#Applying MORPHOLOGICAL OPERATIONS
+kernel = np.ones((5,5), np.uint8)
+morphological = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+
+# CONTOUR DETECTION & THRESHOLDING ---
+
+# a. Find all contours from the Canny edges image
+contours, _ = cv.findContours(edges, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+
+# b. Sort contours by area in descending order and grab the largest one
+contours = sorted(contours, key=cv.contourArea, reverse=True)
+largest_contour = contours[0] if contours else None
+
+# c. Create a blank mask and isolate only the largest contour region
+mask = np.zeros_like(gray)
+if largest_contour is not None:
+    # Fill the badge area with white (255) on the black mask
+    cv.drawContours(mask, [largest_contour], -1, 255, thickness=cv.FILLED)
+
+# d. Extract only the card region using the mask
+isolated_card = cv.bitwise_and(gray, gray, mask=mask)
+
+# e. Apply Otsu's Binarization within the card region to remove shadows
+# We use cv.THRESH_OTSU to automatically find the optimal threshold level
+_, thresholded_badge = cv.threshold(isolated_card, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU)
+
+# f. Persepective transformation to get a top-down view of the card region
+rows,cols,ch = image.shape
+pts1 = np.float32([[305, 102], [512, 250], [375, 273], [250, 150]])   
+pts2 = np.float32([[0,0],[300,0],[300,300],[0,300]])
+
+M = cv2.getPerspectiveTransform(pts1,pts2)
+
+dst = cv2.warpPerspective(image,M,(300,300))
+
+#resizing the perspective transformed image to match the original image size for better visualization
+# Defining the target uniform dimensions
+target_width = 800
+target_height = 500
+
+resized_image = cv.resize(dst, (target_width, target_height), interpolation=cv2.INTER_CUBIC)
+resized_image_rgb = cv.cvtColor(resized_image, cv.COLOR_BGR2RGB)
+#cropping the perspective
+x_cropped = resized_image[240:480, 70:300]
+y_cropped = resized_image[180:420, 310:650]
+
+# Save the cropped regions to disk
+cv.imwrite('id_face_photo.jpg', x_cropped)
+cv.imwrite('id_text_block.jpg', y_cropped)
+
+# Subplot 1: Original image in correct RGB colors
+plt.subplot(4, 3, 1)
+plt.imshow(image_rgb) 
+plt.title("1. Original Color",fontsize=8)
+plt.axis("off")
+
+# Subplot 2: Grayscale image
+plt.subplot(4, 3, 2)
+plt.imshow(gray, cmap="gray")
+plt.title("2. Grayscale",fontsize=8)
+plt.axis("off")
+
+# Subplot 3: HSV image
+plt.subplot(4, 3, 3)
+plt.imshow(hsv_image)
+plt.title("3. HSV",fontsize=8)
+plt.axis("off")
+
+
+
+# Subplot 4: Gaussian blurred image
+plt.subplot(4, 3, 4)
+plt.imshow(gaussian_gray, cmap="gray")
+plt.title("4. Gaussian Blurred",fontsize=8)
+plt.axis("off")
+
+# Subplot 5: Median filtered image
+plt.subplot(4, 3, 5)
+plt.imshow(median, cmap="gray")
+plt.title("5. Median Filtered",fontsize=8)
+plt.axis("off")
+
+
+# Subplot 6: Canny edge detection
+plt.subplot(4, 3, 6)
+plt.imshow(edges, cmap="gray")
+plt.title("6. Canny Edges",fontsize=8)
+plt.axis("off")
+
+# Subplot 7: Morphological operation result
+plt.subplot(4, 3, 7)
+plt.imshow(morphological, cmap="gray")
+plt.title("7. Morphological Operation",fontsize=8)
+plt.axis("off")
+
+# Subplot 8: Isolated card region after contour detection and thresholding
+plt.subplot(4, 3, 8)
+plt.imshow(thresholded_badge, cmap="gray")
+plt.title("8. Isolated Card Region",fontsize=8)
+plt.axis("off")
+
+# Subplot 9: Perspective transformation result
+plt.subplot(4, 3, 9)
+plt.imshow(dst, cmap="gray")
+plt.title("9. Perspective Transformation",fontsize=8)
+plt.axis("off")
+
+# Subplot 10: Resized perspective transformed image to match original image size
+plt.subplot(4, 3, 10)
+plt.imshow(resized_image_rgb, cmap="gray")
+plt.title("10. Resized Perspective Transformed Image",fontsize=8)
+plt.axis("off")
+
+# Subplot 11: Cropped  photo
+plt.subplot(4, 3, 12)
+plt.imshow(x_cropped)
+plt.title("11. Cropped Photo",fontsize=8)
+plt.axis("off")
+
+
+plt.show()
+
+cv2.waitKey()
+cv2.destroyAllWindows()
+
+

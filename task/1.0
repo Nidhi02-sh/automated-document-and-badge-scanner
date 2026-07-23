@@ -1,0 +1,155 @@
+import numpy as np
+import cv2 as cv
+import matplotlib.pyplot as plt
+
+def main():
+    # ========================================================
+    # PHASE 1: PRE-PROCESSING & EDGE PREPARATION
+    # ========================================================
+    
+    # Step 1: Color Spaces
+    image_path = r"C:\Users\HP\Downloads\task1.png"
+    image = cv.imread(image_path)
+    
+    if image is None:
+        print(f"Error: Could not find or open source file '{image_path}'")
+        return
+        
+    orig_h, orig_w = image.shape[:2]
+    image_rgb = cv.cvtColor(image, cv.COLOR_BGR2RGB) 
+    gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
+    hsv_image = cv.cvtColor(image, cv.COLOR_BGR2HSV)
+    
+    # Step 2: Spatial Filtering
+    # Utilizing Gaussian filter as it smoothly dampens the table grain texture
+    gaussian_gray = cv.GaussianBlur(gray, (5, 5), 0.4)
+    
+    # Step 3: Edge Detection
+    edges = cv.Canny(gaussian_gray, threshold1=100, threshold2=200)
+
+    # ========================================================
+    # PHASE 2: STRUCTURAL CLEAN-UP & LOCALIZATION
+    # ========================================================
+    
+    # Step 4: Morphological Operations
+    # Applying a Closing operation to bridge any disjointed Canny line fragments
+    kernel = np.ones((5, 5), np.uint8)
+    morphological = cv.morphologyEx(edges, cv.MORPH_CLOSE, kernel)
+    
+    # Step 5: Contour Detection & Thresholding
+    contours, _ = cv.findContours(morphological, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
+    contours = sorted(contours, key=cv.contourArea, reverse=True)
+    largest_contour = contours[0] if contours else None
+    
+    # Isolate badge background masking region
+    mask = np.zeros_like(gray)
+    if largest_contour is not None:
+        cv.drawContours(mask, [largest_contour], -1, 255, thickness=cv.FILLED)
+        
+    isolated_card_gray = cv.bitwise_and(gray, gray, mask=mask)
+    
+    # Otsu's Binarization within the isolated card mask boundary to neutralize lighting variance
+    _, thresholded_badge = cv.threshold(isolated_card_gray, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU)
+
+    # ========================================================
+    # PHASE 3: ALIGNMENT, GEOMETRIC CORRECTION, & EXTRACTION
+    # ========================================================
+    
+    # Step 6: Perspective Warp (Dynamic Coordinates)
+    src_pts = None
+    if largest_contour is not None:
+        # Calculate perimeter and approximate a clean 4-corner polygon bounding shape
+        perimeter = cv.arcLength(largest_contour, True)
+        approx = cv.approxPolyDP(largest_contour, 0.02 * perimeter, True)
+        
+        if len(approx) == 4:
+            pts = approx.reshape(4, 2)
+            rect = np.zeros((4, 2), dtype="float32")
+            
+            # Sum of coordinates (Top-Left is minimum, Bottom-Right is maximum)
+            coord_sum = pts.sum(axis=1)
+            rect[0] = pts[np.argmin(coord_sum)]
+            rect[2] = pts[np.argmax(coord_sum)]
+            
+            # Difference of coordinates (Top-Right is minimum, Bottom-Left is maximum)
+            coord_diff = np.diff(pts, axis=1)
+            rect[1] = pts[np.argmin(coord_diff)]
+            rect[3] = pts[np.argmax(coord_diff)]
+            
+            src_pts = rect
+            print("[✓] Dynamic corner positions located automatically via geometric contours.")
+            
+    # Fallback to safe border relative scale mapping if geometric polygon detection fails
+    if src_pts is None:
+        print("[!] Warning: Could not resolve exact 4 polygon points. Utilizing safe ratio coordinates.")
+        src_pts = np.float32([
+            [int(orig_w * 0.05), int(orig_h * 0.05)],
+            [int(orig_w * 0.95), int(orig_h * 0.05)],
+            [int(orig_w * 0.95), int(orig_h * 0.95)],
+            [int(orig_w * 0.05), int(orig_h * 0.95)]
+        ])
+        
+    # Step 7: Image Resizing & Destination Mapping
+    # Standardizing output resolution boundaries
+    target_width = 800
+    target_height = 500
+    
+    dst_pts = np.float32([
+        [0, 0],
+        [target_width - 1, 0],
+        [target_width - 1, target_height - 1],
+        [0, target_height - 1]
+    ])
+    
+    # Compute the mapping matrix and execute perspective warp directly on original color profile image
+    transform_matrix = cv.getPerspectiveTransform(src_pts, dst_pts)
+    warped_color = cv.warpPerspective(image, transform_matrix, (target_width, target_height))
+    
+    # Convert warped image to RGB for accurate rendering inside Matplotlib
+    warped_rgb = cv.cvtColor(warped_color, cv.COLOR_BGR2RGB)
+    
+    # Step 8: Dynamic Cropping (Using relative percentages to stay size-independent)
+    # Mapping coordinates proportionally based on standard ID card field locations
+    face_y1, face_y2 = int(target_height * 0.48), int(target_height * 0.96)
+    face_x1, face_x2 = int(target_width * 0.08),  int(target_width * 0.38)
+    
+    text_y1, text_y2 = int(target_height * 0.36), int(target_height * 0.84)
+    text_x1, text_x2 = int(target_width * 0.39),  int(target_width * 0.82)
+    
+    x_cropped_rgb = warped_rgb[face_y1:face_y2, face_x1:face_x2]  # Isolated Profile Photo
+    y_cropped_rgb = warped_rgb[text_y1:text_y2, text_x1:text_x2]  # Isolated Data Block
+    
+    # Save the output crops to disk in native color space (BGR)
+    cv.imwrite('id_face_photo.jpg', cv.cvtColor(x_cropped_rgb, cv.COLOR_RGB2BGR))
+    cv.imwrite('id_text_block.jpg', cv.cvtColor(y_cropped_rgb, cv.COLOR_RGB2BGR))
+    print("[✓] Cropped assets safely written to file directory in full color spectrum.")
+    
+    # ========================================================
+    # VISUAL OUTPUT PROCESSING GRID (MATPLOTLIB)
+    # ========================================================
+    plt.figure(figsize=(14, 11))
+    
+    pipeline_stages = [
+        (1, image_rgb, "1. Original Frame Color (RGB)", None),
+        (2, gray, "2. Grayscale Base", "gray"),
+        (3, hsv_image, "3. HSV Space", None),
+        (4, gaussian_gray, "4. Gaussian Smoothed", "gray"),
+        (5, edges, "5. Canny Edge Extraction", "gray"),
+        (6, morphological, "6. Morphological Closing", "gray"),
+        (7, thresholded_badge, "7. Mask Isolated Threshold (Otsu)", "gray"),
+        (8, warped_rgb, "8. Corrected Bird's-Eye Perspective", None),
+        (10, x_cropped_rgb, "9. Dynamic Crop: Profile Photo", None),
+        (12, y_cropped_rgb, "10. Dynamic Crop: Data Text Block", None)
+    ]
+    
+    for subplot_idx, img_data, title_str, color_map in pipeline_stages:
+        plt.subplot(4, 3, subplot_idx)
+        plt.imshow(img_data, cmap=color_map)
+        plt.title(title_str, fontsize=8)
+        plt.axis("off")
+        
+    plt.tight_layout()
+    plt.show()
+
+if __name__ == "__main__":
+    main()

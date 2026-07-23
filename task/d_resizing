@@ -1,0 +1,73 @@
+import cv2
+
+# Global variable to store our click coordinate
+clicked_point = None
+
+def mouse_callback(event, x, y, flags, param):
+    """Detects mouse clicks on the original image."""
+    global clicked_point
+    if event == cv2.EVENT_LBUTTONDOWN:
+        clicked_point = (x, y)
+        print(f"\n[✓] Dynamically Selected Pixel: X={x}, Y={y}")
+
+def main():
+    global clicked_point
+    
+    # 1. Load your image (replace 'input.jpg' with your actual image path)
+    image_path = r"C:\Users\HP\Downloads\task1.png"
+    img = cv2.imread(image_path)
+    
+    if img is None:
+        print(f"Error: Could not load image from '{image_path}'. Check the filename.")
+        return
+
+    orig_h, orig_w = img.shape[:2]
+    print(f"Loaded image size: {orig_w}x{orig_h}")
+    print("-> CLICK anywhere on the window to capture a dynamic coordinate.")
+    print("-> Press ANY KEY on your keyboard once you have clicked to run the resize math.")
+
+    # 2. Open window and set mouse listener
+    cv2.namedWindow("Select Coordinate")
+    cv2.setMouseCallback("Select Coordinate", mouse_callback)
+
+    # Loop until the user clicks a point and presses a keyboard key
+    while True:
+        # Visual feedback: draw a circle if they clicked
+        display_img = img.copy()
+        if clicked_point:
+            cv2.circle(display_img, clicked_point, 7, (0, 0, 255), -1) # Red dot
+        
+        cv2.imshow("Select Coordinate", display_img)
+        
+        # Wait for key press (gives OpenCV window time to process mouse clicks)
+        key = cv2.waitKey(20)
+        if key != -1 and clicked_point is not None:
+            break
+
+    cv2.destroyAllWindows()
+
+    # 3. Calculate dynamic percentage coordinates (0.0 to 1.0)
+    orig_x, orig_y = clicked_point
+    pct_x = orig_x / orig_w
+    pct_y = orig_y / orig_h
+    
+    print("-" * 50)
+    print(f"Dynamic Coordinates (Normalized): X={pct_x:.4f}, Y={pct_y:.4f}")
+    print("-" * 50)
+
+    # 4. Test multiple different resize configurations dynamically
+    test_sizes = [
+        (800, 600),   # Standard Web Size
+        (400, 400),   # Square Thumbnail
+        (1920, 1080)  # HD Upscale
+    ]
+
+    for new_w, new_h in test_sizes:
+        # Calculate new pixel locations based on our percentages
+        new_x = int(pct_x * new_w)
+        new_y = int(pct_y * new_h)
+        
+        print(f"If image resizes to {new_w}x{new_h} -> Target point scales to: ({new_x}, {new_y})")
+
+if __name__ == "__main__":
+    main()

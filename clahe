@@ -1,0 +1,21 @@
+import cv2
+import numpy as np
+
+image = cv2.imread(r"C:\Users\HP\Downloads\rainbow.jpg", 0)
+if image is None:
+    print("ERROR: Could not find or open the image! Check the file path.")
+else:
+    print("Image loaded successfully. Size:", image.shape)
+
+clahe = cv2.createCLAHE(
+    clipLimit=2.0,
+    tileGridSize=(8,8)
+)
+
+enhanced = clahe.apply(image)
+
+cv2.imwrite("clahe_result.jpg", enhanced)
+cv2.imshow("Original Image", image)
+cv2.imshow("CLAHE Enhanced Image", enhanced)
+cv2.waitKey(0)
+cv2.destroyAllWindows()

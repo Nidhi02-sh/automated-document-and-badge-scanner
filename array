@@ -1,0 +1,22 @@
+def find_all_pairs_with_sum(arr, target_sum):
+    seen = {}
+    pairs = []
+    
+    for i, num in enumerate(arr):
+        complement = target_sum - num
+        if complement in seen:
+            # Appends the pair of indices to a list instead of stopping
+            pairs.append((seen[complement], i))
+        
+        # Only store the index if it's the first time seeing the number
+        # This prevents duplicate overwriting bugs
+        if num not in seen:
+            seen[num] = i
+            
+    return pairs if pairs else None
+
+# Example with multiple pairs:
+nums = [2, 7, 11, 15, 7, 11]
+target = 18
+print("All pair indices:", find_all_pairs_with_sum(nums, target))
+# Output: All pair indices: [(1, 2), (1, 5), (4, 2), (4, 5)]

@@ -1,0 +1,43 @@
+import cv2 
+import numpy as np
+from matplotlib import pyplot as plt
+image_path = r"C:\Users\HP\Downloads\elephant.webp"
+
+img = cv2.imread(image_path)
+
+if img is None:
+    print(
+        f"Error: Could not load the image from '{image_path}'. Check the file path."
+    )
+else:
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    blurred = cv2.GaussianBlur(gray, (5, 5), 1.1)
+
+    ret, thresh = cv2.threshold(
+        gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+    )
+
+    kernel = np.ones((9, 9), np.uint8)
+    closing = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=3)
+
+    bg = cv2.dilate(closing, kernel, iterations=2)
+    contours, _ = cv2.findContours(
+        closing, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+
+    result = np.zeros(gray.shape, dtype=np.uint8)
+    for contour in contours:
+        if cv2.contourArea(contour) > 1000:
+            cv2.fillPoly(result, [contour], 255)
+
+    kernel_open = np.ones((6, 6), np.uint8)
+    opened_result = cv2.morphologyEx(
+        result, cv2.MORPH_OPEN, kernel_open, iterations=2
+    )
+
+    kernel_erode = np.ones((9, 9), np.uint8)
+
+    final_result = cv2.erode(opened_result, kernel_erode, iterations=2)
+    plt.imshow(final_result, cmap="gray")
+    plt.axis("off")
+    plt.show()

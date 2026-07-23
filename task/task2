@@ -1,0 +1,192 @@
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import confusion_matrix
+
+import tensorflow as tf
+from tensorflow.keras import layers, models, optimizers, losses
+
+# PHASE 1: DATA PIPELINE & AUGMENTATION
+
+print("--- Phase 1: Loading and Preparing Data ---")
+
+# Step 1: Loading & Splitting
+# CIFAR-10 contains 60,000 32x32 color images across 10 classes
+(x_train_full, y_train_full), (x_test, y_test) = tf.keras.datasets.cifar10.load_data()
+
+# Split the 50,000 training images into Train (45,000) and Validation (5,000)
+x_val = x_train_full[-5000:]
+y_val = y_train_full[-5000:]
+x_train = x_train_full[:-5000]
+y_train = y_train_full[:-5000]
+
+# Step 2: Transforms & Augmentation
+# Rescale pixel intensities from [0, 255] down to [0.0, 1.0]
+x_train = x_train.astype("float32") / 255.0
+x_val = x_val.astype("float32") / 255.0
+x_test = x_test.astype("float32") / 255.0
+
+# Define a robust Keras sequential model exclusively for data augmentation
+data_augmentation = models.Sequential([
+    layers.RandomFlip("horizontal"),  # General object positioning variance
+    layers.RandomRotation(0.1),        # Minor tilt camera perspective adjustment
+    layers.RandomZoom(0.1)             # Minor scaling variance
+], name="data_augmentation")
+
+class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
+               'dog', 'frog', 'horse', 'ship', 'truck']
+
+# PHASE 2: CNN ARCHITECTURE DESIGN
+
+print("--- Phase 2: Constructing Network Class ---")
+
+def build_custom_cnn(input_shape=(32, 32, 3), num_classes=10):
+    model = models.Sequential(name="Custom_CNN")
+    
+    # Explicit Input layer to hook spatial tracking
+    model.add(layers.Input(shape=input_shape))
+    # Hook data augmentation directly to the network entry point
+    model.add(data_augmentation)
+    
+    # --- Block 1: Basic Feature Extraction ---
+    # Input Tensor Shape: [Batch, 32, 32, 3]
+    model.add(layers.Conv2D(32, (3, 3), padding='same', activation=None)) 
+    # Tensor Shape here:  [Batch, 32, 32, 32]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    
+    model.add(layers.Conv2D(32, (3, 3), padding='same', activation=None))
+    # Tensor Shape here:  [Batch, 32, 32, 32]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    
+    model.add(layers.MaxPooling2D(pool_size=(2, 2))) 
+    # Tensor Shape here:  [Batch, 16, 16, 32] (Downsampled spatial dimensions)
+
+    # --- Block 2: Intermediate Features ---
+    model.add(layers.Conv2D(64, (3, 3), padding='same', activation=None))
+    # Tensor Shape here:  [Batch, 16, 16, 64]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    
+    model.add(layers.Conv2D(64, (3, 3), padding='same', activation=None))
+    # Tensor Shape here:  [Batch, 16, 16, 64]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    
+    model.add(layers.MaxPooling2D(pool_size=(2, 2)))
+    # Tensor Shape here:  [Batch, 8, 8, 64] (Downsampled spatial dimensions)
+
+    # --- Block 3: Higher-Level Semantics ---
+    model.add(layers.Conv2D(128, (3, 3), padding='same', activation=None))
+    # Tensor Shape here:  [Batch, 8, 8, 128]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    
+    model.add(layers.MaxPooling2D(pool_size=(2, 2)))
+    # Tensor Shape here:  [Batch, 4, 4, 128] (Final downsampled feature grid)
+
+    # --- Classification Head ---
+    model.add(layers.Flatten())
+    # Tensor Shape here:  [Batch, 2048] (4 * 4 * 128 flattened)
+    
+    model.add(layers.Dense(256, activation=None))
+    # Tensor Shape here:  [Batch, 256]
+    model.add(layers.BatchNormalization())
+    model.add(layers.Activation('relu'))
+    model.add(layers.Dropout(0.4)) # Regularization to drop 40% of node outputs
+    
+    model.add(layers.Dense(num_classes, activation=None))
+    # Final Output Tensor Shape: [Batch, 10] (Raw logits for Cross Entropy Loss)
+    
+    return model
+
+model = build_custom_cnn()
+model.summary()
+
+# ==========================================
+# PHASE 3: TRAINING LOOP & OPTIMIZATION
+# ==========================================
+
+print("--- Phase 3: Compiling and Training Model ---")
+
+# Step 6: Loss & Optimizer Selection
+model.compile(
+    optimizer=optimizers.Adam(learning_rate=0.001),
+    loss=losses.SparseCategoricalCrossentropy(from_logits=True),
+    metrics=['accuracy']
+)
+
+# Step 7: The Training Execution
+EPOCHS = 20
+BATCH_SIZE = 64
+
+history = model.fit(
+    x_train, y_train,
+    epochs=EPOCHS,
+    batch_size=BATCH_SIZE,
+    validation_data=(x_val, y_val),
+    verbose=1
+)
+
+# ==========================================
+# PHASE 4: PERFORMANCE EVALUATION
+# ==========================================
+
+print("--- Phase 4: Visualizing Performance Metrics ---")
+
+# Step 8: Metrics Plotting
+epochs_range = range(1, EPOCHS + 1)
+
+plt.figure(figsize=(14, 5))
+
+# Plot Convergence Curves for Loss
+plt.subplot(1, 2, 1)
+plt.plot(epochs_range, history.history['loss'], label='Training Loss', marker='o')
+plt.plot(epochs_range, history.history['val_loss'], label='Validation Loss', marker='s')
+plt.title('Training vs. Validation Loss')
+plt.xlabel('Epochs')
+plt.ylabel('Loss Value')
+plt.legend()
+plt.grid(True)
+
+# Plot Convergence Curves for Accuracy
+plt.subplot(1, 2, 2)
+plt.plot(epochs_range, history.history['accuracy'], label='Training Accuracy', marker='o')
+plt.plot(epochs_range, history.history['val_accuracy'], label='Validation Accuracy', marker='s')
+plt.title('Training vs. Validation Accuracy')
+plt.xlabel('Epochs')
+plt.ylabel('Accuracy Score')
+plt.legend()
+plt.grid(True)
+
+plt.tight_layout()
+plt.savefig('training_performance_curves.png', dpi=300)
+plt.show()
+
+# Step 9: Confusion Matrix Generation
+print("Generating final test metrics and confusion matrix...")
+# Run predictive inference on the unseen test dataset
+test_logits = model.predict(x_test, batch_size=BATCH_SIZE)
+y_pred = np.argmax(test_logits, axis=1)
+
+# Flatten target labels for metric evaluation matrices
+y_true = y_test.flatten()
+
+# Compute structural confusion grid
+cm = confusion_matrix(y_true, y_pred)
+
+plt.figure(figsize=(10, 8))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
+            xticklabels=class_names, yticklabels=class_names)
+plt.title('Final Unseen Test Dataset Confusion Matrix')
+plt.ylabel('True Target Labels')
+plt.xlabel('Predicted System Labels')
+plt.tight_layout()
+plt.savefig('test_confusion_matrix.png', dpi=300)
+plt.show()
+
+# Final Global Metric Output
+test_loss, test_acc = model.evaluate(x_test, y_test, verbose=0)
+print(f"\n[Final Results Summary] Test Evaluation Loss: {test_loss:.4f} | Test Accuracy Score: {test_acc*100:.2f}%")

@@ -1,0 +1,107 @@
+import torch
+import torchvision
+from torchvision import transforms as T
+import cv2
+model = torchvision.models.detection.ssd300_vgg16(
+    pretrained=True
+)
+
+model.eval()
+classnames = [
+    "person","bicycle","car","motorcycle","airplane",
+    "bus","train","truck","boat","traffic light",
+    "fire hydrant","stop sign","parking meter",
+    "bench","bird","cat","Dog","horse","sheep",
+    "cow"
+]
+def load_image(image_path):
+
+    return cv2.imread(image_path)
+
+
+def transform_image(image):
+
+    return T.ToTensor()(image)
+def detect_objects(
+        model,
+        image_tensor,
+        confidence_threshold=0.80):
+
+    with torch.no_grad():
+
+        predictions = model(
+            [image_tensor]
+        )
+
+    bbox = predictions[0]["boxes"]
+    scores = predictions[0]["scores"]
+    labels = predictions[0]["labels"]
+
+    indices = torch.nonzero(
+        scores > confidence_threshold
+    ).squeeze(1)
+
+    return (
+        bbox[indices],
+        scores[indices],
+        labels[indices]
+    )
+def draw_boxes_and_labels(
+        image,
+        bbox,
+        labels,
+        class_names):
+
+    img_copy = image.copy()
+
+    for i in range(len(bbox)):
+
+        x1, y1, x2, y2 = (
+            bbox[i]
+            .numpy()
+            .astype("int")
+        )
+
+        cv2.rectangle(
+            img_copy,
+            (x1, y1),
+            (x2, y2),
+            (0, 0, 255),
+            3
+        )
+
+        class_name = class_names[
+            labels[i].item() - 1
+        ]
+
+        cv2.putText(
+            img_copy,
+            class_name,
+            (x1, y1 - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            (0, 255, 0),
+            2
+        )
+
+    return img_copy
+img = load_image(r"C:\Users\HP\Downloads\rainbow.jpg")
+
+
+img_tensor = transform_image(
+    img
+)
+
+bbox, scores, labels = detect_objects(
+    model,
+    img_tensor
+)
+
+result_img = draw_boxes_and_labels(
+    img,
+    bbox,
+    labels,
+    classnames
+)
+
+cv2.imshow(result_img)

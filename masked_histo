@@ -1,0 +1,45 @@
+import cv2 as cv
+import numpy as np
+from matplotlib import pyplot as plt
+
+# 1. Load the image
+img = cv.imread(r'C:\Users\HP\Downloads\rainbow.jpg')
+
+# 2. Create a blank black mask of the exact same dimensions (height, width) as the image
+# Mask must be 8-bit single channel (grayscale), filled with zeros (black)
+mask = np.zeros(img.shape[:2], np.uint8)
+
+# 3. Draw a white circle in the center of the mask
+# Coordinates: (center_x, center_y), radius=100, color=255 (white), thickness=-1 (filled)
+height, width = img.shape[:2]
+center_x, center_y = width // 2, height // 2
+size=100
+top_left = (center_x - size, center_y - size)
+bottom_right = (center_x + size, center_y + size)
+cv.rectangle(mask, top_left, bottom_right, 255, -1)
+
+# 4. Apply the mask to the image using a bitwise AND operation
+# This keeps the image pixels where the mask is white, and turns everything else black
+masked_img = cv.bitwise_and(img, img, mask=mask)
+
+# 5. Plot the Histograms (Passing the mask into cv.calcHist)
+colors = ('b', 'g', 'r')
+plt.figure(figsize=(10, 4))
+
+# Left subplot: Show the masked image
+plt.subplot(1, 2, 1)
+# Convert BGR to RGB just for Matplotlib to display colors correctly
+plt.imshow(cv.cvtColor(masked_img, cv.COLOR_BGR2RGB))
+plt.title('Masked Image Region')
+plt.axis('off')
+
+# Right subplot: Show the histogram of ONLY the masked region
+plt.subplot(1, 2, 2)
+for i, col in enumerate(colors):
+    # NOTICE: We pass 'mask' as the third argument instead of 'None'
+    hist = cv.calcHist([img], [i], mask, [256], [0, 256])
+    plt.plot(hist, color=col)
+    plt.xlim([0, 256])
+
+plt.title('Histogram of Masked Region')
+plt.show()

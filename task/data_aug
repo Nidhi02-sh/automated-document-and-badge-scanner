@@ -1,0 +1,70 @@
+import tensorflow as tf
+from tensorflow.keras.datasets import mnist
+from tensorflow.keras.layers import Dense, Flatten, Conv2D, MaxPooling2D, Dropout
+from tensorflow.keras.utils import to_categorical
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.models import Sequential
+
+# Loading MNIST dataset
+(X_train, y_train), (X_test, y_test) = mnist.load_data()
+ 
+# Normalize pixel values
+X_train = X_train / 255.0
+X_test = X_test / 255.0
+ 
+# Reshape to (samples, height, width, channels)
+X_train = X_train.reshape(-1, 28, 28, 1)
+X_test = X_test.reshape(-1, 28, 28, 1)
+ 
+# One-hot encode labels
+y_train = to_categorical(y_train, 10)
+y_test = to_categorical(y_test, 10)
+
+
+#Downloading data from https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz
+#3. Defining ImageDataGenerator for augmentation
+datagen = ImageDataGenerator(
+   rotation_range=15,       # rotate images by ±15 degrees
+   width_shift_range=0.1,   # 10% horizontal shift
+   height_shift_range=0.1,  # 10% vertical shift
+   zoom_range=0.1,          # zoom in/out by 10%
+   shear_range=0.1,         # apply shear transformation
+   horizontal_flip=False,   # not needed for digits
+   fill_mode='nearest'      # fill missing pixels after transformations
+)
+#4. Building a Simple CNN Model
+model = Sequential([
+   Conv2D(32, (3, 3), activation='relu', input_shape=(28, 28, 1)),
+   MaxPooling2D((2, 2)),
+   Conv2D(64, (3, 3), activation='relu'),
+   MaxPooling2D((2, 2)),
+   Flatten(),
+   Dropout(0.3),
+   Dense(64, activation='relu'),
+   Dense(10, activation='softmax')
+])
+ 
+model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+#5. Training the model
+batch_size = 64
+epochs = 5
+ 
+history = model.fit(
+   datagen.flow(X_train, y_train, batch_size=batch_size, shuffle=True),
+   steps_per_epoch=len(X_train)//batch_size,
+   epochs=epochs,
+   validation_data=(X_test, y_test)
+)
+
+#6. Visualizing Augmented Images
+import matplotlib.pyplot as plt
+ 
+# Visualize five augmented variants of the first training sample
+plt.figure(figsize=(10, 2))
+for i, batch in enumerate(datagen.flow(X_train[:1], batch_size=1)):
+   plt.subplot(1, 5, i + 1)
+   plt.imshow(batch[0].reshape(28, 28), cmap='gray')
+   plt.axis('off')
+   if i == 4:
+       break
+plt.show()

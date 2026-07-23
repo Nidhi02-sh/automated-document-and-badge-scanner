@@ -1,0 +1,20 @@
+import nltk
+from nltk.corpus import wordnet
+import random
+ 
+nltk.download("wordnet")
+nltk.download("omw-1.4")
+ 
+def synonym_replacement(sentence):
+    words = sentence.split()
+    if not words:
+        return sentence
+    idx = random.randint(0, len(words) - 1)
+    synsets = wordnet.synsets(words[idx])
+    if synsets and synsets[0].lemmas():
+        replacement = synsets[0].lemmas()[0].name().replace("_", " ")
+        words[idx] = replacement
+    return " ".join(words)
+ 
+text = "The movie was really good"
+print(synonym_replacement(text))

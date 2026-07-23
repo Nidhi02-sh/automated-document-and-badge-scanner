@@ -1,0 +1,27 @@
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+
+image = cv2.imread(r"C:\Users\HP\Downloads\flower.webp", 0)
+
+kernel = np.array([[-1,-1,-1],
+                    [-1, 9,-1],
+                    [-1,-1,-1]])
+
+sharpened = cv2.filter2D(
+    image,
+    -1,
+    kernel
+)
+blurred = cv2.GaussianBlur(
+    image,
+    (5,5),
+    0
+)
+
+
+cv2.imwrite(r"C:\Users\HP\Downloads\sharpened.jpg", sharpened)
+plt.imshow(sharpened, cmap='gray')
+plt.title("Sharpened Image")
+plt.show()
+

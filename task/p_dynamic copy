@@ -1,0 +1,100 @@
+import cv2
+import numpy as np
+
+# Global list to store the 4 corners clicked by the user
+points = []
+
+def click_event(event, x, y, flags, param):
+    """Captures exactly 4 mouse clicks for the corners."""
+    global points
+    if event == cv2.EVENT_LBUTTONDOWN:
+        if len(points) < 4:
+            points.append([x, y])
+            print(f"[✓] Corner {len(points)} added: ({x}, {y})")
+            
+            # Draw a small circle and number where clicked
+            cv2.circle(param, (x, y), 7, (0, 0, 255), -1)
+            cv2.putText(param, str(len(points)), (x + 10, y + 10), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+            cv2.imshow("1. Click 4 Corners", param)
+
+def main():
+    global points
+    
+    # 1. Load your image (replace 'card.jpg' with your actual image file)
+    image_path = r"C:\Users\HP\Downloads\task1.png"
+    img = cv2.imread(image_path)
+    
+    if img is None:
+        print(f"Error: Could not open image '{image_path}'. Make sure it's in this folder!")
+        return
+
+    orig_h, orig_w = img.shape[:2]
+    clone = img.copy()
+
+    # 2. Apply a light Gaussian Blur to smooth out table texture/camera noise
+    # As you discovered, this helps keep edge gradients clean!
+    blurred = cv2.GaussianBlur(img, (3, 3), 0)
+
+    print("\n--- INSTRUCTIONS ---")
+    print("Click the 4 corners of your card in this exact order:")
+    print("1: Top-Left  ->  2: Top-Right  ->  3: Bottom-Right  ->  4: Bottom-Left")
+    print("--------------------")
+
+    cv2.namedWindow("1. Click 4 Corners")
+    cv2.setMouseCallback("1. Click 4 Corners", click_event, param=clone)
+
+    # Show the window and wait until 4 points are clicked
+    while len(points) < 4:
+        cv2.imshow("1. Click 4 Corners", clone)
+        if cv2.waitKey(1) & 0xFF == 27: # Press Esc to exit early
+            break
+
+    cv2.destroyWindow("1. Click 4 Corners")
+
+    if len(points) == 4:
+        # 3. Convert clicked coordinates to a dynamic percentage structure
+        # This keeps them independent of the original image resolution
+        pct_points = []
+        for p in points:
+            pct_x = p[0] / orig_w
+            pct_y = p[1] / orig_h
+            pct_points.append([pct_x, pct_y])
+
+        print(f"\n[Normalized Dynamic Coordinates]: {pct_points}")
+
+        # 4. Map coordinates back to pixels for the transformation matrix
+        src_pts = np.float32([
+            [pct_points[0][0] * orig_w, pct_points[0][1] * orig_h], # Top-Left
+            [pct_points[1][0] * orig_w, pct_points[1][1] * orig_h], # Top-Right
+            [pct_points[2][0] * orig_w, pct_points[2][1] * orig_h], # Bottom-Right
+            [pct_points[3][0] * orig_w, pct_points[3][1] * orig_h]  # Bottom-Left
+        ])
+
+        # 5. Define the dimensions for our output "flattened" card
+        # Standard card ratio is roughly 3:2. We'll use 600x400 pixels.
+        output_w, output_h = 600, 400
+        
+        dst_pts = np.float32([
+            [0, 0],                  # Desired Top-Left
+            [output_w - 1, 0],        # Desired Top-Right
+            [output_w - 1, output_h - 1], # Desired Bottom-Right
+            [0, output_h - 1]         # Desired Bottom-Left
+        ])
+
+        # 6. Calculate the Perspective Transformation Matrix using the blurred image math
+        matrix = cv2.getPerspectiveTransform(src_pts, dst_pts)
+
+        # 7. Warp the perspective to flatten the image
+        # We run the actual warp on the original clear image so the final card isn't blurry
+        final_card = cv2.warpPerspective(img, matrix, (output_w, output_h))
+
+        # 8. Show the results
+        cv2.imshow("2. Flattened Card Output", final_card)
+        cv2.imwrite("flattened_card.jpg", final_card)
+        print("\n[✓] Success! Flattened card saved as 'flattened_card.jpg'")
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
+
+if __name__ == "__main__":
+    main()
